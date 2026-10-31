@@ -1,0 +1,8 @@
+sh pkill -TERM -f '[t]-rex-64.*qos-g1'
+sh pkill -TERM -f '[p]ython.*/qos-routing/traffic/trex/receive[.]py'
+py net.staticArp()
+g1 echo READY
+g1 /home/rames/projects/qos-routing/.venv/bin/python /home/rames/projects/qos-routing/traffic/trex/start_trex.py
+g6 /home/rames/projects/qos-routing/.venv/bin/python /home/rames/projects/qos-routing/traffic/trex/receive.py > /home/rames/projects/qos-routing/results/trex/flow1-rx.log 2>&1 < /dev/null &
+g1 /home/rames/projects/qos-routing/.venv/bin/python /home/rames/projects/qos-routing/traffic/trex/run.py
+sh cat /home/rames/projects/qos-routing/results/trex/flow1-rx.log

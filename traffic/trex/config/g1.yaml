@@ -1,0 +1,24 @@
+[
+  {
+    "version": 2,
+    "port_limit": 2,
+    "interfaces": [
+      "g1-eth0",
+      "dummy"
+    ],
+    "low_end": true,
+    "low_end_core": 0,
+    "limit_memory": 512,
+    "port_bandwidth_gb": 1,
+    "port_info": [
+      {
+        "src_mac": "00:00:00:00:00:01",
+        "dest_mac": "00:00:00:00:00:06"
+      },
+      {
+        "src_mac": "00:00:00:00:00:06",
+        "dest_mac": "00:00:00:00:00:01"
+      }
+    ]
+  }
+]

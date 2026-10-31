@@ -1,0 +1,19 @@
+
+# Build output
+target/
+
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.pyc
+results/
+.vscode/
+
+# Runtime output
+*.log
+*.pcap
+*.pcapng
+
+# Local secrets
+.env
