@@ -1,11 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <blueprint xmlns="http://www.osgi.org/xmlns/blueprint/v1.0.0"
            xmlns:odl="http://opendaylight.org/xmlns/blueprint/v1.0.0"
-           odl:use-default-for-reference-types="true">
+           odl:use-default-for-reference-types="false">
 
     <reference id="dataBroker"
                interface="org.opendaylight.mdsal.binding.api.DataBroker"
                odl:type="default"/>
+
+    <reference id="notificationService"
+               interface="org.opendaylight.mdsal.binding.api.NotificationService"/>
+
+    <reference id="rpcService"
+               interface="org.opendaylight.mdsal.binding.api.RpcService"/>
 
     <bean id="qosRouter"
           class="com.rames.qosrouting.QosRouter"
@@ -13,4 +19,15 @@
           destroy-method="close">
         <argument ref="dataBroker"/>
     </bean>
+
+    <bean id="qosMeasurements"
+          class="com.rames.qosrouting.QosMeasurements"
+          depends-on="qosRouter"
+          init-method="start"
+          destroy-method="close">
+        <argument ref="dataBroker"/>
+        <argument ref="notificationService"/>
+        <!-- <argument ref="rpcService"/> -->
+    </bean>
+
 </blueprint>

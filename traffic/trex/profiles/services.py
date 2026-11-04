@@ -115,6 +115,8 @@ def build_profile(flows, duration_s=20.0):
     """
     # Lazy import: inspecting plans does not require the TRex Python API.
     from trex.astf.api import (
+        ASTFGlobalInfo,
+        ASTFGlobalInfoPerTemplate,
         ASTFAssociationRule,
         ASTFIPGen,
         ASTFIPGenDist,
@@ -220,7 +222,10 @@ def build_profile(flows, duration_s=20.0):
     if not templates:
         raise ValueError("At least one flow is required")
 
+    client_options = ASTFGlobalInfo()
+    client_options.tcp.mss = 1200
     return ASTFProfile(
         default_ip_gen=first_ip_gen,
         templates=templates,
+        default_c_glob_info=client_options,
     )

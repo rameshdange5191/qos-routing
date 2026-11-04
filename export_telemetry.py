@@ -11,7 +11,7 @@ KARAF_LOG = Path(
 )
 
 RESULTS = Path("/home/rames/projects/qos-routing/results/trex")
-WINDOW_FILE = RESULTS / "traffic-window.json"
+WINDOW_FILE = RESULTS / "g4-traffic-window.json"
 OUTPUT_FILE = RESULTS / "telemetry.csv"
 
 window = json.loads(WINDOW_FILE.read_text())

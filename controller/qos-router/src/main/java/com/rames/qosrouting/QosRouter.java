@@ -80,7 +80,7 @@ public final class QosRouter implements AutoCloseable {
     private TelemetryCollector telemetry;
 
     private static final Logger LOG = LoggerFactory.getLogger(QosRouter.class);
-    private static final Uint8 TABLE_ID = Uint8.valueOf(1);
+    private static final Uint8 TABLE_ID = Uint8.valueOf(2);
     private static final Uint16 PRIORITY = Uint16.valueOf(1000);
     private static final FlowId FLOW_ID = new FlowId("qos-right-ipv4");
     private static final FlowCookie COOKIE = new FlowCookie(Uint64.valueOf(0x9001L));
@@ -93,7 +93,7 @@ public final class QosRouter implements AutoCloseable {
     private static final int STATE_COUNT = 16;
     private static final int LABEL_BASE = 1000;
 
-    private static final Uint8 MPLS_FORWARD_TABLE = Uint8.ZERO;
+    private static final Uint8 MPLS_FORWARD_TABLE = Uint8.valueOf(1);
     private static final Uint16 MPLS_PRIORITY = Uint16.valueOf(1500);
     private static final FlowId MARKING_FLOW_ID = new FlowId("qos-mpls-ingress-marker");
     private static final FlowCookie MPLS_COOKIE = new FlowCookie(Uint64.valueOf(0x9003L));
@@ -140,7 +140,7 @@ public final class QosRouter implements AutoCloseable {
                 .setOrder(1)
                 .setInstruction(new GoToTableCaseBuilder()
                         .setGoToTable(new GoToTableBuilder()
-                                .setTableId(Uint8.valueOf(1))
+                                .setTableId(TABLE_ID)
                                 .build())
                         .build())
                 .build();
@@ -262,7 +262,7 @@ public final class QosRouter implements AutoCloseable {
                 .setOrder(1)
                 .setInstruction(new GoToTableCaseBuilder()
                         .setGoToTable(new GoToTableBuilder()
-                                .setTableId(Uint8.valueOf(1))
+                                .setTableId(TABLE_ID)
                                 .build())
                         .build())
                 .build();

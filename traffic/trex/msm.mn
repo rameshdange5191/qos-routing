@@ -1,0 +1,10 @@
+sh pkill -TERM -f '[p]ython.*/qos-routing/traffic/trex/multi_trex[.]py'
+sh pkill -TERM -f '[t]-rex-64.*--prefix qos-g[0-9]+( |$)'
+sh sleep 1
+sh pkill -TERM -f '[p]ython.*/qos-routing/traffic/trex/qos_wire[.]py'
+sh sleep 1
+
+px import sys
+px sys.path.insert(0, "/home/rames/projects/qos-routing/traffic/trex")
+px from qos_wire import run_experiment
+px run_experiment(net, "/home/rames/projects/qos-routing/traffic/trex/config/flows.txt", duration=20)
