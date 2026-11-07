@@ -10,9 +10,7 @@ from mininet.net import Mininet
 from mininet.node import OVSSwitch, RemoteController
 from mininet.topo import Topo
 
-
-
-
+import subprocess
 
 class PaperTopo(Topo):
     SWITCH_LINKS = (
@@ -67,6 +65,23 @@ if __name__ == "__main__":
 
     try:
         net.start()
+        for switch in net.switches:
+            subprocess.run(
+                [
+                    "ovs-vsctl",
+                    "--",
+                    "--id=@sf", "create", "sFlow",
+                    "agent=lo",
+                    'targets=["127.0.0.1:6343"]',
+                    "sampling=1",
+                    "polling=1",
+                    "header=64",
+                    "--",
+                    "set", "Bridge", switch.name, "sflow=@sf",
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
         CLI(net)
     finally:
         net.stop()

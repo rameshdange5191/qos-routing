@@ -8,6 +8,10 @@
 
 package com.rames.qosrouting;
 
+import com.google.common.util.concurrent.FutureCallback;
+import com.google.common.util.concurrent.Futures;
+import com.google.common.util.concurrent.MoreExecutors;
+
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.List;
@@ -19,7 +23,9 @@ import java.util.regex.Pattern;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Executors;
 
+
 import org.opendaylight.mdsal.binding.api.DataBroker;
+import org.opendaylight.mdsal.common.api.CommitInfo;
 import org.opendaylight.mdsal.binding.api.NotificationService;
 import org.opendaylight.mdsal.common.api.LogicalDatastoreType;
 
@@ -40,6 +46,7 @@ import org.opendaylight.yang.gen.v1.urn.opendaylight.flow.types.rev131026.instru
 import org.opendaylight.yang.gen.v1.urn.opendaylight.inventory.rev130819.Nodes;
 import org.opendaylight.yang.gen.v1.urn.opendaylight.inventory.rev130819.NodeId;
 import org.opendaylight.yang.gen.v1.urn.opendaylight.inventory.rev130819.NodeConnectorId;
+import org.opendaylight.yang.gen.v1.urn.opendaylight.inventory.rev130819.node.NodeConnector;
 import org.opendaylight.yang.gen.v1.urn.opendaylight.inventory.rev130819.nodes.Node;
 import org.opendaylight.yang.gen.v1.urn.opendaylight.inventory.rev130819.nodes.NodeKey;
 import org.opendaylight.yang.gen.v1.urn.opendaylight.l2.types.rev130827.EtherType;
@@ -73,6 +80,13 @@ public final class QosMeasurements implements AutoCloseable {
         }
     }
 
+    public record Link(
+        String source,
+        String destination
+    ) {}
+
+    private long linkWindowStartNs;
+
     private static final Pattern QOS_HEADER = Pattern.compile("^QOS1 service=([A-G]) subscriber=([1-9][0-9]*) flow=([1-9][0-9]*)$");
     private final Map<FlowKey, FlowValue> measurements = new ConcurrentHashMap<>();
     private static final Logger LOG = LoggerFactory.getLogger(QosMeasurements.class);
@@ -86,6 +100,88 @@ public final class QosMeasurements implements AutoCloseable {
             "openflow:6"
     ));
 
+    private static final class MplsCount {
+        final double capacityMbps;
+        double b_ij;
+        final long[] startBytes = new long[16];
+        long startOtherBytes;
+        final long[] packets = new long[16];
+        final long[] bytes = new long[16];
+
+        // Unlabelled traffic or labels outside our sixteen states.
+        long otherPackets;
+        long otherBytes;
+
+        MplsCount(double capacityMbps) {
+            this.capacityMbps = capacityMbps;
+            this.b_ij = capacityMbps;
+        }
+
+        @Override
+        public String toString() {
+            return "{b_ij=" + b_ij
+                    + ", packets=" + java.util.Arrays.toString(packets)
+                    + ", bytes=" + java.util.Arrays.toString(bytes)
+                    + ", otherPackets=" + otherPackets
+                    + ", otherBytes=" + otherBytes
+                    + "}";
+        }
+    }
+
+    private static final Map<String, Link> ingressLinks = Map.ofEntries(
+            Map.entry("openflow:1:2", new Link("openflow:2", "openflow:1")),
+            Map.entry("openflow:1:3", new Link("openflow:3", "openflow:1")),
+            Map.entry("openflow:1:4", new Link("openflow:7", "openflow:1")),
+
+            Map.entry("openflow:2:2", new Link("openflow:1", "openflow:2")),
+            Map.entry("openflow:2:3", new Link("openflow:4", "openflow:2")),
+
+            Map.entry("openflow:3:2", new Link("openflow:1", "openflow:3")),
+            Map.entry("openflow:3:3", new Link("openflow:5", "openflow:3")),
+            Map.entry("openflow:3:4", new Link("openflow:7", "openflow:3")),
+
+            Map.entry("openflow:4:2", new Link("openflow:2", "openflow:4")),
+            Map.entry("openflow:4:3", new Link("openflow:6", "openflow:4")),
+            Map.entry("openflow:4:4", new Link("openflow:7", "openflow:4")),
+
+            Map.entry("openflow:5:2", new Link("openflow:3", "openflow:5")),
+            Map.entry("openflow:5:3", new Link("openflow:6", "openflow:5")),
+
+            Map.entry("openflow:6:2", new Link("openflow:4", "openflow:6")),
+            Map.entry("openflow:6:3", new Link("openflow:5", "openflow:6")),
+            Map.entry("openflow:6:4", new Link("openflow:7", "openflow:6")),
+
+            Map.entry("openflow:7:1", new Link("openflow:1", "openflow:7")),
+            Map.entry("openflow:7:2", new Link("openflow:3", "openflow:7")),
+            Map.entry("openflow:7:3", new Link("openflow:4", "openflow:7")),
+            Map.entry("openflow:7:4", new Link("openflow:6", "openflow:7"))
+    );
+
+    private final Map<Link, MplsCount> availableBandwith =
+            new ConcurrentHashMap<>(Map.ofEntries(
+                    Map.entry(new Link("openflow:1", "openflow:2"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:1", "openflow:3"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:2", "openflow:4"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:3", "openflow:5"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:4", "openflow:6"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:5", "openflow:6"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:1", "openflow:7"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:3", "openflow:7"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:4", "openflow:7"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:6", "openflow:7"), new MplsCount(100.0)),
+
+                    Map.entry(new Link("openflow:2", "openflow:1"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:3", "openflow:1"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:4", "openflow:2"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:5", "openflow:3"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:6", "openflow:4"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:6", "openflow:5"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:7", "openflow:1"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:7", "openflow:3"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:7", "openflow:4"), new MplsCount(100.0)),
+                    Map.entry(new Link("openflow:7", "openflow:6"), new MplsCount(100.0))
+            ));
+
     // The switch and ingress port to inspect.
     private static final int PORT = 1;
 
@@ -95,6 +191,7 @@ public final class QosMeasurements implements AutoCloseable {
     private final DataBroker broker;
     private final NotificationService notifications;
     private Registration listener;
+    private SflowReceiver sflow;
 
     private static final long DM_NS = TimeUnit.MILLISECONDS.toNanos(200);
 
@@ -144,12 +241,69 @@ public final class QosMeasurements implements AutoCloseable {
         return -1;
     }
 
+    private void readSflow(SflowReceiver.Sample sample) {
+        // LOG.info("sFlow received a sample");
+        Link link = ingressLinks.get(sample.ingressPort());
+
+        if (link == null) {
+            return;
+        }
+
+        synchronized (measurementLock) {
+            MplsCount value = availableBandwith.get(link);
+
+            if (value == null) {
+                // LOG.info("sFlow value null for: {}", sample.ingressPort());
+                return;
+            }
+
+            int state = sample.label() - QosRouter.LABEL_BASE;
+
+            if (state >= 0 && state < 16) {
+                value.packets[state]++;
+                value.bytes[state] += sample.bytes();
+            } else {
+                value.otherPackets++;
+                value.otherBytes += sample.bytes();
+            }
+        }
+    }
+
+    private void beginLinkWindow() {
+        availableBandwith.values().forEach(value -> {
+            System.arraycopy(value.bytes, 0, value.startBytes, 0, 16);
+            value.startOtherBytes = value.otherBytes;
+        });
+
+        linkWindowStartNs = System.nanoTime();
+    }
+
+    private void finishLinkWindow(int currentState) {
+        double elapsedSeconds = (System.nanoTime() - linkWindowStartNs) / 1_000_000_000.0;
+
+        availableBandwith.forEach((link, value) -> {
+            long backgroundBytes = value.otherBytes - value.startOtherBytes;
+
+            for (int state = 0; state < 16; state++) {
+                if (state != currentState) {
+                    backgroundBytes += value.bytes[state] - value.startBytes[state];
+                }
+            }
+
+            double backgroundMbps = backgroundBytes * 8.0 / elapsedSeconds / 1_000_000.0;
+
+            value.b_ij = Math.max(0.0, value.capacityMbps - backgroundMbps);
+
+            LOG.info("QoS packet: b_ij: window={} link={} backgroundMbps={} availableMbps={}", window, link, backgroundMbps, value.b_ij);
+        });
+    }
+
     private void startMeasurementController() {
         // Turn OFF at 200 ms, 1200 ms, 2200 ms, ...
         measurementController.scheduleAtFixedRate(() -> {
             synchronized (measurementLock) {
                 measurementEnabled = false;
-                window = window + 1;
+                finishLinkWindow((int) window);
                 measurements.forEach((key, value) -> {value.f_k = value.bytes * 8.0 * 1000.0 / DM_MS;});
                 LOG.info("QoS packet window: {}, measurements: {}", window, measurements.toString());
                 measurements.clear();
@@ -157,7 +311,28 @@ public final class QosMeasurements implements AutoCloseable {
             }, DM_MS, DELTA_M_MS, TimeUnit.MILLISECONDS);
 
         // Turn ON at 1000 ms, 2000 ms, 3000 ms, ...
-        measurementController.scheduleAtFixedRate(() -> measurementEnabled = true, DELTA_M_MS, DELTA_M_MS, TimeUnit.MILLISECONDS);
+        measurementController.scheduleAtFixedRate(() -> {
+            measurementEnabled = true;
+            window = (window + 1) % 16;
+            beginLinkWindow();
+            final var transaction = broker.newWriteOnlyTransaction();
+            for (final String nodeName : NODES) {
+                QosRouter.stampHostPackets(transaction, nodeName, (int) window);
+            }
+            Futures.addCallback(
+                    transaction.commit(),
+                    new FutureCallback<CommitInfo>() {
+                        @Override
+                        public void onSuccess(final CommitInfo result) {
+                            LOG.info("QosRouter: committed marking state {}", QosRouter.LABEL_BASE + window);
+                        }
+                        @Override
+                        public void onFailure(final Throwable failure) {
+                            LOG.error("QosRouter: marking state {} commit failed: {}", QosRouter.LABEL_BASE + window, failure.toString(), failure);
+                        }
+                    },
+                    MoreExecutors.directExecutor());
+        }, DELTA_M_MS, DELTA_M_MS, TimeUnit.MILLISECONDS);
     }
 
     public QosMeasurements(DataBroker broker, NotificationService notifications) {
@@ -167,7 +342,10 @@ public final class QosMeasurements implements AutoCloseable {
 
     public void start() throws Exception {
         listener = notifications.registerListener(PacketReceived.class, this::readPacket, Runnable::run);
+        sflow = new SflowReceiver(6343, this::readSflow);
+        sflow.start();
 
+        LOG.info("sFlow receiver listening on 127.0.0.1:6343");
         try {
             var output = new ActionBuilder()
                     .setOrder(0)
@@ -229,8 +407,16 @@ public final class QosMeasurements implements AutoCloseable {
                 tx.merge(LogicalDatastoreType.CONFIGURATION, table, new TableBuilder().setId(TABLE).build());
                 tx.put(LogicalDatastoreType.CONFIGURATION, table.toBuilder().child(Flow.class, flow.key()).build(), flow);
             }
-
             tx.commit().get(5, TimeUnit.SECONDS);
+
+            var txn = broker.newWriteOnlyTransaction();
+            QosRouter.installPassThrough(txn);
+            final var transaction = broker.newWriteOnlyTransaction();
+            for (final String nodeName : NODES) {
+                QosRouter.stampHostPackets(transaction, nodeName, (int) window);
+            }
+            transaction.commit();
+            beginLinkWindow();
             startMeasurementController();
         } catch (Exception failure) {
             close();
@@ -247,6 +433,8 @@ public final class QosMeasurements implements AutoCloseable {
             return;
         }
 
+
+
         byte[] b = packet.getPayload();
         if (b == null || b.length < 34 || u16(b, 12) != 0x0800) {
             return;
@@ -258,6 +446,7 @@ public final class QosMeasurements implements AutoCloseable {
         if ((b[ip] & 0xf0) != 0x40 || ihl < 20 || total < ihl) {
             return;
         }
+
 
         String source = address(b, ip + 12);
         String destination = address(b, ip + 16);
@@ -294,6 +483,9 @@ public final class QosMeasurements implements AutoCloseable {
         } else {
             qos = "unavailable: IP fragment";
         }
+        // String ingressPort = packet.getIngress().getValue().firstKeyOf(NodeConnector.class).getId().getValue();
+        // LOG.info("QoS packet: ingressPort: {}", ingressPort);
+
         var matcher = QOS_HEADER.matcher(qos);
         if (!matcher.matches()) {
             return;
@@ -341,6 +533,10 @@ public final class QosMeasurements implements AutoCloseable {
         if (listener != null) {
             listener.close();
             listener = null;
+        }
+        if (sflow != null) {
+            sflow.close();
+            sflow = null;
         }
         measurementController.shutdownNow();
         measurementEnabled = false;

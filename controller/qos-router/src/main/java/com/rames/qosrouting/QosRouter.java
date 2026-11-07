@@ -90,21 +90,11 @@ public final class QosRouter implements AutoCloseable {
     private static final FlowCookie HOST_COOKIE = new FlowCookie(Uint64.valueOf(0x9002L));
 
     private static final long DELTA_M_MS = 1000;
-    private static final int STATE_COUNT = 16;
-    private static final int LABEL_BASE = 1000;
-
+    static final int LABEL_BASE = 1000;
     private static final Uint8 MPLS_FORWARD_TABLE = Uint8.valueOf(1);
     private static final Uint16 MPLS_PRIORITY = Uint16.valueOf(1500);
     private static final FlowId MARKING_FLOW_ID = new FlowId("qos-mpls-ingress-marker");
     private static final FlowCookie MPLS_COOKIE = new FlowCookie(Uint64.valueOf(0x9003L));
-    private final ScheduledExecutorService markingTimer =
-            Executors.newSingleThreadScheduledExecutor(r -> {
-                final var thread = new Thread(r, "qos-mpls-state");
-                thread.setDaemon(true);
-                return thread;
-            });
-    private ScheduledFuture<?> markingTask;
-    private int markingState = 0;
     
     private static final Map<String, Integer> RIGHT_PORTS = Map.of(
             "openflow:1", 2, // openflow:2
@@ -134,8 +124,7 @@ public final class QosRouter implements AutoCloseable {
             "openflow:6", "00:00:00:00:00:06"
     );
 
-    private synchronized void startMplsCounter() {
-        final var transaction = dataBroker.newReadWriteTransaction();
+     static void installPassThrough(final WriteTransaction transaction) {
         final var goToRouting = new InstructionBuilder()
                 .setOrder(1)
                 .setInstruction(new GoToTableCaseBuilder()
@@ -180,12 +169,6 @@ public final class QosRouter implements AutoCloseable {
                 new FutureCallback<CommitInfo>() {
                     @Override
                     public void onSuccess(final CommitInfo result) {
-                        synchronized (QosRouter.this) {
-                            if (markingTask != null || markingTimer.isShutdown()) {
-                                return;
-                            }
-                            markingTask = markingTimer.scheduleAtFixedRate(QosRouter.this::advanceMplsState, 0, DELTA_M_MS, TimeUnit.MILLISECONDS);
-                        }
                         LOG.info("QosRouter: MPLS pass-through rules committed; counter started");
                     }
                     @Override
@@ -196,37 +179,7 @@ public final class QosRouter implements AutoCloseable {
                 MoreExecutors.directExecutor());
     }
 
-    private void advanceMplsState() {
-        try {
-            markingState = (markingState + 1) % STATE_COUNT;
-            final int state = markingState;
-            final var transaction = dataBroker.newWriteOnlyTransaction();
-
-            // Only switches with attached hosts need an ingress marker.
-            for (final String nodeName : HOST_DESTINATIONS.keySet()) {
-                stampHostPackets(transaction, nodeName, state);
-            }
-
-            Futures.addCallback(
-                    transaction.commit(),
-                    new FutureCallback<CommitInfo>() {
-                        @Override
-                        public void onSuccess(final CommitInfo result) {
-                            LOG.info("QosRouter: committed marking state {}, label {}", state, LABEL_BASE + state);
-                        }
-                        @Override
-                        public void onFailure(final Throwable failure) {
-                            LOG.error("QosRouter: marking state {} commit failed: {}", state, failure.toString(), failure);
-                        }
-                    },
-                    MoreExecutors.directExecutor());
-        } catch (RuntimeException failure) {
-            // Keep subsequent timer ticks running if this update fails.
-            LOG.error("QosRouter: MPLS state update failed", failure);
-        }
-    }
-
-    private static void stampHostPackets(final WriteTransaction transaction, final String nodeName, final int state) {
+    static void stampHostPackets(final WriteTransaction transaction, final String nodeName, final int state) {
         final var pushMpls = new ActionBuilder()
                 .setOrder(0)
                 .setAction(new PushMplsActionCaseBuilder()
@@ -313,7 +266,6 @@ public final class QosRouter implements AutoCloseable {
         ));
 
         this.telemetry.start();
-        startMplsCounter();
     }
 
     public void start() {
@@ -441,7 +393,6 @@ public final class QosRouter implements AutoCloseable {
     @Override
     public void close() {
         telemetry.close();
-        markingTimer.shutdownNow();
-        LOG.info("QosRouter: marking timer and telemetry stopped");
+        LOG.info("QosRouter: telemetry stopped");
     }
 }
