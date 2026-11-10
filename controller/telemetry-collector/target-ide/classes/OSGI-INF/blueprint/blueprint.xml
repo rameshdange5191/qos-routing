@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<blueprint xmlns="http://www.osgi.org/xmlns/blueprint/v1.0.0"
+           xmlns:odl="http://opendaylight.org/xmlns/blueprint/v1.0.0"
+           odl:use-default-for-reference-types="true">
+
+    <reference id="dataBroker"
+               interface="org.opendaylight.mdsal.binding.api.DataBroker"
+               odl:type="default"/>
+
+    <bean id="telemetryCollector"
+          class="com.rames.qosrouting.TelemetryCollector"
+          init-method="start"
+          destroy-method="close">
+        <argument ref="dataBroker"/>
+        <argument>
+            <map key-type="java.lang.String" value-type="java.lang.Double">
+                <entry key="openflow:1:2" value="100.0"/>
+                <entry key="openflow:2:3" value="100.0"/>
+                <entry key="openflow:3:4" value="100.0"/>
+                <entry key="openflow:4:3" value="100.0"/>
+                <entry key="openflow:5:2" value="100.0"/>
+                <entry key="openflow:6:3" value="100.0"/>
+                <entry key="openflow:7:1" value="100.0"/>
+            </map>
+        </argument>
+    </bean>
+</blueprint>

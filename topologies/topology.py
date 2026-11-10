@@ -12,6 +12,51 @@ from mininet.topo import Topo
 
 import subprocess
 
+import json
+from pathlib import Path
+
+
+def delay_in_ms(value):
+    if value is None:
+        return 0.0
+
+    delay = str(value).strip().lower()
+    for unit, factor in (
+        ("usecs", 0.001), ("usec", 0.001), ("us", 0.001),
+        ("msecs", 1.0), ("msec", 1.0), ("ms", 1.0),
+        ("secs", 1000.0), ("sec", 1000.0), ("s", 1000.0),
+    ):
+        if delay.endswith(unit):
+            return float(delay.removesuffix(unit)) * factor
+
+    return float(delay) / 1000.0  # tc treats bare values as microseconds.
+
+
+def export_link_metrics(net, path):
+    switch_ids = {
+        switch: f"openflow:{int(switch.dpid, 16)}"
+        for switch in net.switches
+    }
+    records = []
+
+    for link in net.links:
+        a, b = link.intf1, link.intf2
+        if a.node not in switch_ids or b.node not in switch_ids:
+            continue
+
+        for tx, rx in ((a, b), (b, a)):
+            records.append({
+                "source": switch_ids[tx.node],
+                "destination": switch_ids[rx.node],
+                "delay_ms": delay_in_ms(tx.params.get("delay")),
+                "loss_fraction": float(tx.params.get("loss") or 0) / 100.0,
+            })
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
 class PaperTopo(Topo):
     SWITCH_LINKS = (
         (1, 2), (1, 3),
@@ -82,6 +127,9 @@ if __name__ == "__main__":
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
+        export_link_metrics(
+            net, Path("/home/rames/projects/qos-routing/results/link_metrics.json")
+        )
         CLI(net)
     finally:
         net.stop()

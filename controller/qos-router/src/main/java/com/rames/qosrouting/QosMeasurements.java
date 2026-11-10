@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.random.RandomGenerator.LeapableGenerator;
@@ -204,7 +205,13 @@ public final class QosMeasurements implements AutoCloseable {
 
     private volatile boolean measurementEnabled = true;
 
-    private final ScheduledExecutorService measurementController = Executors.newSingleThreadScheduledExecutor();
+    private final ScheduledExecutorService measurementController = Executors.newSingleThreadScheduledExecutor(worker -> new Thread(() -> {
+        try {
+            worker.run();
+        } finally {
+            RoutingModel.closeInterpreter();
+        }
+    }, "qos-measurements"));
 
     private static int innerApplicationBytes(
             byte[] b, int ip, int limit) {
@@ -294,20 +301,33 @@ public final class QosMeasurements implements AutoCloseable {
 
             value.b_ij = Math.max(0.0, value.capacityMbps - backgroundMbps);
 
-            LOG.info("QoS packet: b_ij: window={} link={} backgroundMbps={} availableMbps={}", window, link, backgroundMbps, value.b_ij);
+            // LOG.info("QoS packet: b_ij: window={} link={} backgroundMbps={} availableMbps={}", window, link, backgroundMbps, value.b_ij);
         });
     }
 
     private void startMeasurementController() {
         // Turn OFF at 200 ms, 1200 ms, 2200 ms, ...
         measurementController.scheduleAtFixedRate(() -> {
-            synchronized (measurementLock) {
-                measurementEnabled = false;
-                finishLinkWindow((int) window);
-                measurements.forEach((key, value) -> {value.f_k = value.bytes * 8.0 * 1000.0 / DM_MS;});
-                LOG.info("QoS packet window: {}, measurements: {}", window, measurements.toString());
-                measurements.clear();
-            }
+                var measurementsSnapshot = new HashMap<FlowKey, Double>();
+                var availableBandwidthSnapshot = new HashMap<Link, Double>();
+                synchronized (measurementLock) {
+                    measurementEnabled = false;
+                    finishLinkWindow((int) window);
+                    measurements.forEach((key, value) -> {
+                        value.f_k = value.bytes * 8.0 * 1000.0 / DM_MS;
+                        measurementsSnapshot.put(key, value.f_k);
+                    });
+                    availableBandwith.forEach((link, value) -> availableBandwidthSnapshot.put(link, value.b_ij));
+                    LOG.info("QoS packet window: {}, measurementsSnapshot: {}, availableBandwidthSnapshot: {}", window, measurementsSnapshot.toString(), availableBandwidthSnapshot.toString());
+                    measurements.clear();
+                }
+                try (var routingModel = new RoutingModel(measurementsSnapshot, availableBandwidthSnapshot)) {
+                    LOG.info("QoS packet window: {}, routing model: {}", window, routingModel.counts());
+                } catch (Throwable failure) {
+                    var trace = new java.io.StringWriter();
+                    failure.printStackTrace(new java.io.PrintWriter(trace));
+                    LOG.error("Measurement OFF task failed for window " + window + "\n" + trace);
+                }
             }, DM_MS, DELTA_M_MS, TimeUnit.MILLISECONDS);
 
         // Turn ON at 1000 ms, 2000 ms, 3000 ms, ...

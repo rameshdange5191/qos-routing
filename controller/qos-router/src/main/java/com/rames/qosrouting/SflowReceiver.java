@@ -74,8 +74,7 @@ public final class SflowReceiver implements AutoCloseable {
                 if (!socket.isClosed()) {
                     throw new UncheckedIOException(failure);
                 }
-            } catch (java.nio.BufferUnderflowException
-                    | IllegalArgumentException failure) {
+            } catch (java.nio.BufferUnderflowException | IllegalArgumentException failure) {
                 malformedDatagrams++;
             }
         }
@@ -97,8 +96,7 @@ public final class SflowReceiver implements AutoCloseable {
         byte[] address = new byte[addressLength];
         data.get(address);
 
-        String agent = HexFormat.of().formatHex(address) + ":"
-                + Integer.toUnsignedString(data.getInt());
+        String agent = HexFormat.of().formatHex(address) + ":"+ Integer.toUnsignedString(data.getInt());
 
         data.getInt(); // Datagram sequence.
         data.getInt(); // Agent uptime, not a per-packet timestamp.
@@ -131,8 +129,7 @@ public final class SflowReceiver implements AutoCloseable {
             ByteBuffer record = block(sample);
 
             if (sourceType == 0 && type == 1004) {
-                String node = "openflow:"
-                        + Long.toUnsignedString(record.getLong());
+                String node = "openflow:" + Long.toUnsignedString(record.getLong());
                 String port = Integer.toUnsignedString(record.getInt());
 
                 ports.put(new Port(agent, index), node + ":" + port);
@@ -140,8 +137,7 @@ public final class SflowReceiver implements AutoCloseable {
         }
     }
 
-    private void readFlow(
-            String agent, ByteBuffer sample, boolean expanded) {
+    private void readFlow(String agent, ByteBuffer sample, boolean expanded) {
         sample.getInt(); // Sequence.
         sample.getInt(); // Source type/index.
         if (expanded) {
@@ -198,8 +194,7 @@ public final class SflowReceiver implements AutoCloseable {
             throw new IllegalArgumentException("Invalid header length");
         }
 
-        if (protocol != 1 || headerLength < 14
-                || frameLength < stripped) {
+        if (protocol != 1 || headerLength < 14 || frameLength < stripped) {
             return;
         }
 
